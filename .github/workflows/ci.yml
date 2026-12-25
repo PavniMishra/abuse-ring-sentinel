@@ -1,13 +1,30 @@
-name: CI
-on: [push, pull_request]
+name: Sentinel CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
 jobs:
-  test:
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - run: pip install -r requirements.txt pytest
-      - run: python data/generate_synthetic_data.py
-      - run: python -m pytest tests/ -v
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest tests -q
+      - run: python -m data.generate_synthetic_data
+      - run: python -m model.train_model
+      - run: python -m model.evaluate
+      - run: |
+          python - <<'PY'
+          from demo.app import create_app
+          with create_app().test_client() as client:
+              assert client.get('/api/health').status_code == 200
+              assert client.get('/api/accounts?limit=1').json['total'] > 0
+          PY

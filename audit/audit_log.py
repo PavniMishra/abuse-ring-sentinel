@@ -1,58 +1,48 @@
-"""
-audit_log.py
-
-Every scoring decision gets written to a structured, append-only JSONL
-audit log: timestamp, account, score, verdict, contributing features,
-and the explanation given. This is the evidence trail the track
-explicitly asks for ("show the audit trail").
-"""
-
-import json
-import os
+"""SQLite audit store with per-request connections and append-only application semantics."""
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import json
+import sqlite3
+from uuid import uuid4
 
+SCHEMA = """CREATE TABLE IF NOT EXISTS decisions (
+ id TEXT PRIMARY KEY, created_at TEXT NOT NULL, account_id TEXT NOT NULL,
+ model_version TEXT NOT NULL, score REAL NOT NULL, threshold REAL NOT NULL,
+ verdict TEXT NOT NULL, evidence_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS decisions_account_created ON decisions(account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS decisions_created ON decisions(created_at DESC);"""
 
-def log_decision(
-    log_path: str,
-    account_id: str,
-    score: float,
-    verdict: str,
-    threshold: float,
-    features: dict,
-    explanation: str,
-):
-    entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "account_id": account_id,
-        "risk_score": round(float(score), 4),
-        "threshold": threshold,
-        "verdict": verdict,          # "flagged" | "clear"
-        "contributing_features": features,
-        "explanation": explanation,
-    }
-
-    os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    with open(log_path, "a") as f:
-        f.write(json.dumps(entry) + "\n")
-
-    return entry
-
-
-def read_audit_log(log_path: str):
-    if not os.path.exists(log_path):
-        return []
-    with open(log_path) as f:
-        return [json.loads(line) for line in f if line.strip()]
-
-
-if __name__ == "__main__":
-    entry = log_decision(
-        log_path="audit/audit_log.jsonl",
-        account_id="acc_demo123",
-        score=0.87,
-        verdict="flagged",
-        threshold=0.5,
-        features={"component_size": 4, "distance_to_fraud": 1.7},
-        explanation="This account is linked to a cluster containing known fraud accounts.",
-    )
-    print("Logged:", entry)
+class AuditStore:
+    def __init__(self, path):
+        self.path=path
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+    @contextmanager
+    def _connect(self):
+        conn=sqlite3.connect(str(self.path),timeout=10)
+        conn.row_factory=sqlite3.Row
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+    def append(self, result):
+        event={"id":str(uuid4()),"created_at":datetime.now(timezone.utc).isoformat(),
+               "account_id":result["account_id"],"model_version":result["model_version"],
+               "score":result["risk_score"],"threshold":result["threshold"],"verdict":result["verdict"]}
+        with self._connect() as conn:
+            conn.execute("INSERT INTO decisions VALUES (?,?,?,?,?,?,?,?)",
+                tuple(event.values())+(json.dumps({"features":result["features"],
+                    "explanation":result["explanation"]},allow_nan=False),))
+        return event
+    def recent(self,limit=20,account_id=None):
+        with self._connect() as conn:
+            if account_id:
+                rows=conn.execute("SELECT * FROM decisions WHERE account_id=? ORDER BY created_at DESC LIMIT ?",
+                                  (account_id,limit)).fetchall()
+            else:
+                rows=conn.execute("SELECT * FROM decisions ORDER BY created_at DESC LIMIT ?",(limit,)).fetchall()
+        return [{**{k:r[k] for k in r.keys() if k!="evidence_json"},"evidence":json.loads(r["evidence_json"])} for r in rows]

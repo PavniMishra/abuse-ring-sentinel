@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+artifacts/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.joblib
+*.pkl
+data/*.csv
+outputs/

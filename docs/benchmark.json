@@ -1,0 +1,48 @@
+{
+  "graph": [
+    {
+      "accounts": 1000,
+      "incidence_edges": 1000,
+      "pairwise_clique_edges_calculated": 499500,
+      "graph_build_median_ms": 7.47,
+      "multi_source_search_median_ms": 6.809,
+      "reachable_accounts": 1000
+    },
+    {
+      "accounts": 5000,
+      "incidence_edges": 5000,
+      "pairwise_clique_edges_calculated": 12497500,
+      "graph_build_median_ms": 31.342,
+      "multi_source_search_median_ms": 51.978,
+      "reachable_accounts": 5000
+    },
+    {
+      "accounts": 10000,
+      "incidence_edges": 10000,
+      "pairwise_clique_edges_calculated": 49995000,
+      "graph_build_median_ms": 154.327,
+      "multi_source_search_median_ms": 140.513,
+      "reachable_accounts": 10000
+    }
+  ],
+  "api": {
+    "preview_get": {
+      "requests": 200,
+      "success": 200,
+      "p50_ms": 0.562,
+      "p95_ms": 1.021
+    },
+    "record_post": {
+      "requests": 100,
+      "success": 100,
+      "p50_ms": 1.14,
+      "p95_ms": 1.8
+    }
+  },
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux",
+    "machine": "x86_64"
+  },
+  "scope": "Local synthetic benchmark; three graph repeats per size, cached snapshot prediction, no network overhead."
+}

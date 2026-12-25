@@ -1,75 +1,80 @@
-"""
-routes.py
-
-Flask blueprint with the scoring endpoints. Kept separate from app.py
-so the web layer stays thin and the scoring logic stays testable
-independent of Flask.
-"""
-
-import os
-import pickle
-import sys
-
-import pandas as pd
+"""HTTP API with validated inputs, meaningful errors, and auditable POST scoring."""
+import re
 from flask import Blueprint, jsonify, request
 
-sys.path.append(os.path.join(os.path.dirname(__file__), "..", "model"))
-sys.path.append(os.path.join(os.path.dirname(__file__), "..", "explain"))
-sys.path.append(os.path.join(os.path.dirname(__file__), "..", "audit"))
+ID=re.compile(r"^acc_[0-9]{7}$")
 
-from train_model import FEATURE_COLUMNS, load_config  # noqa: E402
-from explain_flag import explain  # noqa: E402
-from audit_log import log_decision  # noqa: E402
-
-api = Blueprint("api", __name__)
-
-_cfg = load_config()
-with open(_cfg["paths"]["model_path"], "rb") as f:
-    _model = pickle.load(f)
-_features_df = pd.read_csv(_cfg["paths"]["features_csv"]).set_index("account_id")
-
-
-@api.route("/health", methods=["GET"])
-def health():
-    return jsonify({"status": "ok"})
-
-
-@api.route("/score/<account_id>", methods=["GET"])
-def score_account(account_id):
-    if account_id not in _features_df.index:
-        return jsonify({"error": f"unknown account_id: {account_id}"}), 404
-
-    row = _features_df.loc[account_id]
-    X = row[FEATURE_COLUMNS].to_frame().T
-    score = float(_model.predict_proba(X)[:, 1][0])
-    threshold = _cfg["model"]["risk_threshold"]
-    verdict = "flagged" if score >= threshold else "clear"
-
-    feature_dict = row[FEATURE_COLUMNS].to_dict()
-    explanation = explain(row.to_dict())
-
-    log_decision(
-        log_path=_cfg["paths"]["audit_log_path"],
-        account_id=account_id,
-        score=score,
-        verdict=verdict,
-        threshold=threshold,
-        features=feature_dict,
-        explanation=explanation,
-    )
-
-    return jsonify({
-        "account_id": account_id,
-        "risk_score": round(score, 4),
-        "threshold": threshold,
-        "verdict": verdict,
-        "explanation": explanation,
-        "contributing_features": feature_dict,
-    })
-
-
-@api.route("/accounts", methods=["GET"])
-def list_accounts():
-    """Convenience endpoint for the demo UI to populate a dropdown."""
-    limit = int(request.args.get("limit", 50))
-    return jsonify(_features_df.index.tolist()[:limit])
+def make_api(service,audit):
+    api=Blueprint("api",__name__)
+    def err(message,status=400):
+        return jsonify({"error":message}),status
+    def valid_account(aid):
+        return isinstance(aid,str) and bool(ID.fullmatch(aid))
+    def bounded_int(name,default,lower,upper):
+        raw=request.args.get(name,str(default))
+        try:
+            value=int(raw)
+        except (TypeError,ValueError):
+            raise ValueError(f"{name} must be an integer")
+        if not lower<=value<=upper:
+            raise ValueError(f"{name} must be between {lower} and {upper}")
+        return value
+    @api.get("/health")
+    def health():
+        return jsonify({"status":"ready","model_version":service.version,"snapshot":service.snapshot})
+    @api.get("/summary")
+    def summary():
+        return jsonify(service.summary())
+    @api.get("/metrics")
+    def evaluation():
+        return jsonify(service.report)
+    @api.get("/accounts")
+    def accounts():
+        try:
+            limit=bounded_int("limit",25,1,100)
+            offset=bounded_int("offset",0,0,100_000)
+        except ValueError as e:
+            return err(str(e))
+        query=request.args.get("q","").strip()
+        status=request.args.get("status","all")
+        if len(query)>32 or status not in {"all","review","clear"}:
+            return err("Invalid search or status filter")
+        return jsonify(service.accounts(query,limit,offset,status))
+    @api.get("/score/<aid>")
+    def preview(aid):
+        if not valid_account(aid):
+            return err("Invalid account identifier")
+        if not service.has_account(aid):
+            return err("Account not found in current snapshot",404)
+        return jsonify(service.result(aid))
+    @api.post("/score")
+    def score():
+        if not request.is_json:
+            return err("Content-Type must be application/json",415)
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict) or not valid_account(body.get("account_id")):
+            return err("Expected account_id in acc_0000000 format")
+        aid=body["account_id"]
+        if not service.has_account(aid):
+            return err("Account not found in current snapshot",404)
+        response=service.result(aid)
+        response["audit_event"]=audit.append(response)
+        return jsonify(response)
+    @api.get("/network/<aid>")
+    def network(aid):
+        if not valid_account(aid):
+            return err("Invalid account identifier")
+        if not service.has_account(aid):
+            return err("Account not found in current snapshot",404)
+        return jsonify(service.network(aid))
+    @api.get("/audit")
+    def audit_history():
+        try:
+            limit=bounded_int("limit",20,1,100)
+        except ValueError as e:
+            return err(str(e))
+        aid=request.args.get("account_id")
+        if aid is not None and not valid_account(aid):
+            return err("Invalid account identifier")
+        return jsonify({"items":audit.recent(limit,aid)})
+    return api

@@ -1,46 +1,73 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>Abuse-Ring Sentinel</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; background: #111; color: #eee; }
-  h1 { color: #e0a458; }
-  input, button { font-size: 1rem; padding: 8px; margin-right: 8px; }
-  #result { margin-top: 24px; padding: 16px; border-radius: 8px; background: #1c1c1c; white-space: pre-wrap; }
-  .flagged { border-left: 4px solid #e05858; }
-  .clear { border-left: 4px solid #58e08a; }
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Abuse-Ring Sentinel synthetic fraud-risk investigation dashboard">
+<title>Abuse-Ring Sentinel | Investigation console</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+<script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
 </head>
 <body>
-  <h1>Abuse-Ring Sentinel</h1>
-  <p>Enter an account ID to check risk before payment.</p>
-  <input id="accountId" placeholder="acc_xxxxxxxx" />
-  <button onclick="checkAccount()">Check</button>
-  <div id="result"></div>
-
-  <script>
-    async function checkAccount() {
-      const id = document.getElementById('accountId').value.trim();
-      const resultDiv = document.getElementById('result');
-      resultDiv.className = '';
-      resultDiv.textContent = 'Checking...';
-      try {
-        const res = await fetch(`/api/score/${id}`);
-        const data = await res.json();
-        if (data.error) {
-          resultDiv.textContent = data.error;
-          return;
-        }
-        resultDiv.className = data.verdict === 'flagged' ? 'flagged' : 'clear';
-        resultDiv.textContent =
-          `Verdict: ${data.verdict.toUpperCase()}\n` +
-          `Risk score: ${data.risk_score} (threshold ${data.threshold})\n\n` +
-          `${data.explanation}`;
-      } catch (e) {
-        resultDiv.textContent = 'Error: ' + e;
-      }
-    }
-  </script>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Abuse-Ring Sentinel home"><span class="mark"><span></span><span></span><span></span></span><span>Abuse-Ring<span class="brand-lite"> Sentinel</span></span></a>
+  <nav aria-label="Main navigation"><button class="nav active" data-view="investigate">Investigate</button><button class="nav" data-view="evaluation">Model evaluation</button><button class="nav" data-view="audit">Audit trail</button></nav>
+  <div class="env"><span class="signal"></span><span id="ready">Connecting</span></div>
+</header>
+<main>
+  <div class="page-head">
+    <div><div class="eyebrow">RISK INTELLIGENCE / SYNTHETIC DEMO</div><h1 id="page-title">Investigation console</h1><p id="page-description">Prioritize account review using observed graph relationships and transaction behavior.</p></div>
+    <div class="snapshot"><span>DATA SNAPSHOT</span><strong id="snapshot">—</strong><small id="version">Model —</small></div>
+  </div>
+  <div id="global-error" role="alert" hidden></div>
+  <section aria-label="Snapshot summary" class="metrics">
+    <article><span>Candidate accounts</span><strong id="count">—</strong><small>Current synthetic snapshot</small></article>
+    <article><span>Review recommended</span><strong id="review-count" class="warning">—</strong><small>At or above threshold</small></article>
+    <article><span>Below threshold</span><strong id="clear-count" class="positive">—</strong><small>Not a guarantee of safety</small></article>
+    <article><span>Held-out average precision</span><strong id="ap">—</strong><small>Combined model · synthetic test</small></article>
+  </section>
+  <section id="investigate" class="view">
+    <div class="workspace">
+      <section class="panel queue" aria-label="Accounts">
+        <div class="panel-header"><div><h2>Account queue</h2><p>Ranked by model score</p></div><span id="queue-total" class="tag">—</span></div>
+        <label class="sr-only" for="search">Search account ID</label><div class="search-wrap"><input id="search" placeholder="Search account ID…" autocomplete="off"><button id="search-button" aria-label="Search accounts">Search</button></div>
+        <div class="filters" role="group" aria-label="Filter account queue"><button class="filter active" data-status="all">All</button><button class="filter" data-status="review">Review</button><button class="filter" data-status="clear">Below threshold</button></div>
+        <div class="table-scroll"><table><thead><tr><th>Account</th><th>Risk</th></tr></thead><tbody id="account-rows"><tr><td colspan="2">Loading…</td></tr></tbody></table></div>
+        <div class="pager"><button id="prev">Previous</button><span id="page-info">—</span><button id="next">Next</button></div>
+      </section>
+      <div class="details">
+        <section class="panel detail-panel">
+          <div class="panel-header"><div><div class="eyebrow">ACCOUNT PROFILE</div><h2 id="selected-id">Select an account</h2><p id="selected-status">Inspect evidence before recording a decision.</p></div><button id="record" class="primary" disabled>Record review score</button></div>
+          <div class="score-layout">
+            <div class="score-card"><div class="score-label">MODEL RISK SCORE</div><div class="score-value" id="score">—</div><div class="meter"><div id="score-fill"></div><div class="marker" id="threshold-marker"></div></div><p id="score-threshold">Threshold —</p><span id="verdict" class="tag">No account selected</span></div>
+            <div class="signals"><h3>Observed indicators</h3><p id="explanation">Select an account to see the evidence available at the snapshot cutoff.</p><ul id="signals"></ul></div>
+          </div>
+          <div class="notice" id="record-message" role="status" hidden></div>
+        </section>
+        <section class="panel graph-panel">
+          <div class="panel-header"><div><h2>Relationship network</h2><p>Bounded neighborhood · strongest shared attributes first</p></div><span class="tag" id="graph-count">—</span></div>
+          <div class="graph-area"><canvas id="network" width="800" height="380" role="img" aria-label="Observed network paths surrounding selected account"></canvas><div id="graph-empty">Select an account to inspect its network.</div></div>
+          <div class="legend"><span><i class="dot focus"></i> Selected account</span><span><i class="dot confirmed"></i> Prior confirmed seed</span><span><i class="dot related"></i> Related account</span></div>
+          <div class="path-box"><h3>Nearest confirmed evidence path</h3><div id="evidence-path">—</div></div>
+        </section>
+        <section class="panel"><div class="panel-header"><div><h2>Feature details</h2><p>Inputs used by the combined Random Forest model</p></div></div><div class="feature-grid" id="features"><p>No account selected.</p></div></section>
+      </div>
+    </div>
+  </section>
+  <section id="evaluation" class="view" hidden>
+    <div class="panel">
+      <div class="panel-header"><div><h2>Held-out model comparison</h2><p>Chronological splits; thresholds selected using validation cost only.</p></div><span class="tag">Synthetic data</span></div>
+      <div class="split-grid" id="splits"></div>
+      <div class="table-scroll"><table class="compare"><thead><tr><th>Model variant</th><th>Avg. precision</th><th>Precision</th><th>Recall</th><th>F1</th><th>False positive rate</th><th>Est. error cost</th></tr></thead><tbody id="comparison"></tbody></table></div>
+      <div class="charts" id="ap-chart"></div>
+      <div class="callout"><strong>Interpretation:</strong> Average precision is threshold-independent. Cost thresholds balance missed fraud against false reviews using illustrative costs; these figures do not validate real-world financial performance.</div>
+      <div class="confusion" id="confusion"></div>
+    </div>
+  </section>
+  <section id="audit" class="view" hidden>
+    <section class="panel"><div class="panel-header"><div><h2>Recorded decisions</h2><p>SQLite audit events from explicit score-recording requests</p></div><button id="refresh-audit">Refresh</button></div><div class="table-scroll"><table><thead><tr><th>Timestamp UTC</th><th>Account</th><th>Score</th><th>Disposition</th><th>Model version</th><th>Event ID</th></tr></thead><tbody id="audit-rows"></tbody></table></div></section>
+  </section>
+  <footer>Abuse-Ring Sentinel · Decision-support prototype using synthetic data. Risk scores are not evidence of guilt or authorization to block accounts.</footer>
+</main>
 </body>
 </html>
