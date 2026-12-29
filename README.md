@@ -6,6 +6,8 @@ Abuse-Ring Sentinel ranks synthetic account profiles for human review by combini
 
 > This is a decision-support prototype evaluated on **synthetic data**. It is not a production fraud-control system; a score or an association is not proof of fraud. No payment, account restriction or other enforcement action is taken.
 
+[Try the public investigation console](https://pavnimishra.github.io/abuse-ring-sentinel/) — static synthetic-data demo with precomputed model outputs and browser-local audit records.
+
 ## Quick start
 
 Use Python 3.12. Run commands from the repository root.
