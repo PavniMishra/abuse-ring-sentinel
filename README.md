@@ -161,7 +161,17 @@ Open http://127.0.0.1:8000. The development environment did not expose a Docker 
 ## Limitations and next steps
 
 - Synthetic cohorts deliberately encode signals and are independent by snapshot. Findings do not establish performance on evolving real-world fraud rings.
-- The service is a local snapshot-based demonstration; it does not ingest live transactions or update a streaming graph.
-- Risk scores are uncalibrated Random Forest probabilities. Threshold optimization assumes fixed synthetic error costs; future work includes score calibration, external validation and drift monitoring.
+- The service is a local snapshot-based demonstration with bounded simulated transaction replay. Real payment streams and account/graph changes are not ingested.
+- The new calibration pipeline compares an optional sigmoid mapping and the raw forest on a disjoint validation subset. A mapping is selected only when it improves Brier score with a positive slope; the untouched synthetic test reports Brier, log loss, 10-bin ECE and cost-aware serving metrics. Previously committed reference tables describe the original raw variant experiment, not the updated serving threshold. External validation remains necessary.
 - Deterministic indicators reflect observed features, not causal explanations or proof of guilt. The prior optional LLM wording call was removed so that no key, external service or additional attribution claim is needed.
 - The app is not intended to expose real personal or financial data publicly. Add access control, rate limits, stronger privacy controls, secured transport and appropriate evaluation before using a real dataset.
+
+## Transaction replay and monitoring
+
+After regenerating artifacts, open **Stream lab** or call `GET /api/stream?scenario=steady` / `?scenario=surge`. Both deterministic scenarios replay six 30-minute intervals. At each step, the app appends generated events, recomputes point-in-time features (including lookback windows), applies the trained serving model, records review counts, and calculates PSI for transaction count, 24-hour activity, mean amount and risk score against the original snapshot. A PSI ≥0.25 is an illustrative drift alert, not evidence of model degradation or guilt. Playback never mutates the source observations or audit store; it does not ingest real transaction data. The replay is capped at 360 synthetic events; only bounded example events and largest score changes are returned.
+
+The original raw model comparison remains distinct from calibration and serving metrics. Calibration uses a stratified split of the existing validation snapshot only, separate fit and selection subsets, with threshold optimization on the selection subset. Identity is used if calibration is not supported by validation. Re-run the pipeline to generate actual measured results; do not cite the historical evaluation as calibrated model performance.
+
+### Public demo export
+
+After the standard training commands, run `python -m scripts.export_public_demo`. It exports a self-contained `public-demo/index.html` that can run without Python or credentials and be served on a static host. It includes a bounded 45-account sample (or fewer), observed graph evidence, actual calibrated synthetic model scores, two precomputed transaction replay scenarios, and browser-local review records. The summary represents the full test snapshot; the queue represents the smaller public sample. It is **not a live Flask server**. GitHub Actions builds the public demo as a downloadable artifact. Do not place real payment or personal data in the export.

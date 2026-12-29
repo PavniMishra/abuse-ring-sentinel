@@ -11,7 +11,7 @@
 <body>
 <header class="topbar">
   <a class="brand" href="/" aria-label="Abuse-Ring Sentinel home"><span class="mark"><span></span><span></span><span></span></span><span>Abuse-Ring<span class="brand-lite"> Sentinel</span></span></a>
-  <nav aria-label="Main navigation"><button class="nav active" data-view="investigate">Investigate</button><button class="nav" data-view="evaluation">Model evaluation</button><button class="nav" data-view="audit">Audit trail</button></nav>
+  <nav aria-label="Main navigation"><button class="nav active" data-view="investigate">Investigate</button><button class="nav" data-view="evaluation">Model evaluation</button><button class="nav" data-view="audit">Audit trail</button><button class="nav" data-view="monitor">Stream lab</button></nav>
   <div class="env"><span class="signal"></span><span id="ready">Connecting</span></div>
 </header>
 <main>
@@ -61,12 +61,13 @@
       <div class="table-scroll"><table class="compare"><thead><tr><th>Model variant</th><th>Avg. precision</th><th>Precision</th><th>Recall</th><th>F1</th><th>False positive rate</th><th>Est. error cost</th></tr></thead><tbody id="comparison"></tbody></table></div>
       <div class="charts" id="ap-chart"></div>
       <div class="callout"><strong>Interpretation:</strong> Average precision is threshold-independent. Cost thresholds balance missed fraud against false reviews using illustrative costs; these figures do not validate real-world financial performance.</div>
-      <div class="confusion" id="confusion"></div>
+      <div class="confusion" id="confusion"></div><section class="panel"><h2>Probability calibration</h2><p id="calibration-info">Retrain to evaluate calibration.</p><div class="table-scroll"><table><thead><tr><th>Held-out metric</th><th>Raw forest</th><th>Selected serving scores</th></tr></thead><tbody id="calibration-rows"></tbody></table></div><p>Lower Brier score, log loss and expected calibration error are better; synthetic test cohort only. Raw feature-variant comparison above is unchanged.</p></section>
     </div>
   </section>
   <section id="audit" class="view" hidden>
     <section class="panel"><div class="panel-header"><div><h2>Recorded decisions</h2><p>SQLite audit events from explicit score-recording requests</p></div><button id="refresh-audit">Refresh</button></div><div class="table-scroll"><table><thead><tr><th>Timestamp UTC</th><th>Account</th><th>Score</th><th>Disposition</th><th>Model version</th><th>Event ID</th></tr></thead><tbody id="audit-rows"></tbody></table></div></section>
   </section>
+  <section id="monitor" class="view" hidden><div class="panel"><div class="panel-header"><div><h2>Simulated transaction stream</h2><p>Recompute model scores as new synthetic events arrive. No real transactions are ingested.</p></div><span class="tag">Simulation only</span></div><label for="stream-scenario">Scenario</label><select id="stream-scenario"><option value="steady">Steady transaction activity</option><option value="surge">Concentrated activity surge</option></select><button class="primary" id="stream-run">Prepare replay</button><button id="stream-step" disabled>Next interval</button><button id="stream-play" disabled>Play replay</button><p id="stream-status" role="status"></p><div class="split-grid" id="stream-metrics"></div><h3>Distribution shift (Population Stability Index)</h3><div id="stream-drift"></div><p>PSI compares each replay step with the original snapshot. A value ≥0.25 is a configurable investigation heuristic, not measured model degradation or fraud confirmation.</p><h3>Largest score changes</h3><div class="table-scroll"><table><thead><tr><th>Synthetic account</th><th>Prior score</th><th>Updated score</th><th>Change</th></tr></thead><tbody id="stream-changes"></tbody></table></div><h3>Example new events</h3><div class="table-scroll"><table><thead><tr><th>Event</th><th>Account</th><th>Amount</th></tr></thead><tbody id="stream-events"></tbody></table></div></div></section>
   <footer>Abuse-Ring Sentinel · Decision-support prototype using synthetic data. Risk scores are not evidence of guilt or authorization to block accounts.</footer>
 </main>
 </body>

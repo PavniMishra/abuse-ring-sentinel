@@ -7,6 +7,9 @@ import pandas as pd
 from graph.build_graph import account_node
 from features.feature_engineering import compute_snapshot
 from explain.explain_flag import explain
+from model.calibration import apply_calibration
+from api.monitor import simulate_stream
+from functools import lru_cache
 
 class RiskService:
     def __init__(self, cfg, folder):
@@ -16,6 +19,7 @@ class RiskService:
         bundle=joblib.load(folder/"model.joblib")
         self.model=bundle["estimator"]
         self.columns=bundle["columns"]
+        self.calibration=bundle.get("calibration", {"kind":"identity"})
         self.threshold=float(bundle["threshold"])
         self.version=bundle["model_version"]
         self.snapshot=bundle["snapshot"]
@@ -29,6 +33,9 @@ class RiskService:
         transactions=pd.read_csv(folder/"transactions.csv")
         confirmations=pd.read_csv(folder/"confirmations.csv")
         snapshot_accounts=accounts[accounts.snapshot==self.snapshot]
+        self.observed_accounts=snapshot_accounts.copy()
+        self.observed_transactions=transactions[transactions.account_id.isin(snapshot_accounts.account_id)].copy()
+        self.observed_confirmations=confirmations.copy()
         self.features,self.evidence,_,self.graph=compute_snapshot(snapshot_accounts,
             transactions[transactions.account_id.isin(snapshot_accounts.account_id)],
             confirmations,self.snapshot,cfg)
@@ -36,7 +43,12 @@ class RiskService:
         saved=pd.read_csv(folder/"serving_features.csv").set_index("account_id").sort_index()
         if not self.features.index.equals(saved.index) or not np.allclose(self.features[self.columns],saved[self.columns]):
             raise ValueError("Serving feature mismatch; regenerate and retrain.")
-        self.scores=pd.Series(self.model.predict_proba(self.features[self.columns])[:,1],index=self.features.index)
+        self.scores=pd.Series(self.probabilities(self.features),index=self.features.index)
+    def probabilities(self, features):
+        return apply_calibration(self.model.predict_proba(features[self.columns])[:,1],self.calibration)
+    @lru_cache(maxsize=2)
+    def stream(self,scenario):
+        return simulate_stream(self,scenario)
     def has_account(self,aid):
         return aid in self.features.index
     def result(self,aid):

@@ -12,6 +12,7 @@ import sklearn
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import average_precision_score, roc_auc_score, precision_score, recall_score, f1_score, confusion_matrix
 from config import load_config, artifact_dir, ROOT
+from model.calibration import fit_calibration, apply_calibration, probability_metrics
 from features.feature_engineering import (build_feature_table, TRANSACTION_FEATURES,
     STRONG_GRAPH_FEATURES, GRAPH_FEATURES, FEATURE_COLUMNS)
 
@@ -103,7 +104,18 @@ def train(cfg, folder: Path):
         estimator, threshold = trained[name]
         test_prob = estimator.predict_proba(test_rows[columns])[:,1]
         results[name]["test"] = metrics(test_rows[LABEL_COLUMN], test_prob, threshold, costs, test_rows.pattern)
-    estimator, threshold = trained["combined"]
+    estimator, raw_threshold = trained["combined"]
+    raw_val=estimator.predict_proba(val_rows[FEATURE_COLUMNS])[:,1]
+    mapping,select,cal_validation=fit_calibration(val_rows[LABEL_COLUMN],raw_val,m["random_seed"])
+    val_p=apply_calibration(raw_val[select],mapping)
+    threshold=select_threshold(val_rows[LABEL_COLUMN].to_numpy()[select],val_p,costs)
+    raw_test=estimator.predict_proba(test_rows[FEATURE_COLUMNS])[:,1]
+    serving_test=apply_calibration(raw_test,mapping)
+    calibration={"selected":mapping,"validation":cal_validation,
+        "test_raw":probability_metrics(test_rows[LABEL_COLUMN],raw_test),
+        "test_serving":probability_metrics(test_rows[LABEL_COLUMN],serving_test),
+        "serving_threshold":threshold,
+        "serving_test_metrics":metrics(test_rows[LABEL_COLUMN],serving_test,threshold,costs,test_rows.pattern)}
     snapshot = sorted(test_rows.snapshot.unique())[-1]
     serving = features[features.snapshot == snapshot].copy()
     input_digest = hashlib.sha256(b"".join((folder / f"{n}.csv").read_bytes()
@@ -111,7 +123,7 @@ def train(cfg, folder: Path):
     data_digest = hashlib.sha256(b"".join((folder / f"{n}.csv").read_bytes()
         for n in ["accounts","transactions","confirmations","labels"])).hexdigest()
     pipeline_digest = hashlib.sha256(b"".join((ROOT / n).read_bytes() for n in [
-        "model/train_model.py", "features/feature_engineering.py", "graph/build_graph.py",
+        "model/train_model.py", "model/calibration.py", "features/feature_engineering.py", "graph/build_graph.py",
         "graph/ring_detection.py"])).hexdigest()
     model_version = hashlib.sha256((data_digest+pipeline_digest+json.dumps(cfg,sort_keys=True)+sklearn.__version__).encode()).hexdigest()[:12]
     report = {"model_version": model_version, "model": "Random Forest",
@@ -122,13 +134,13 @@ def train(cfg, folder: Path):
         "cost_assumptions": costs, "feature_build_seconds": round(feature_seconds,3),
         "pipeline_seconds": round(time.perf_counter()-start,3),
         "versions":{"python":platform.python_version(),"sklearn":sklearn.__version__,"pandas":pd.__version__},
-        "variants":results, "serving_snapshot":snapshot}
+        "variants":results, "calibration":calibration, "serving_snapshot":snapshot}
     folder.mkdir(parents=True, exist_ok=True)
     joblib.dump({"estimator":estimator, "columns":FEATURE_COLUMNS, "threshold":threshold,
-                 "model_version":model_version, "snapshot":snapshot}, folder / "model.joblib")
+                 "model_version":model_version, "snapshot":snapshot, "calibration":mapping}, folder / "model.joblib")
     serving.to_csv(folder / "serving_features.csv", index=False)
     (folder / "evaluation.json").write_text(json.dumps(report,indent=2,allow_nan=False), encoding="utf-8")
-    test_summary = results["combined"]["test"]
+    test_summary = calibration["serving_test_metrics"]
     print(f"Train/validation/test: {len(train_rows)}/{len(val_rows)}/{len(test_rows)} candidates")
     print(f"Combined held-out AP={test_summary['average_precision']:.4f}, "
           f"precision={test_summary['precision']:.4f}, recall={test_summary['recall']:.4f}, "
