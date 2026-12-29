@@ -22,6 +22,12 @@ def make_api(service,audit):
     @api.get("/health")
     def health():
         return jsonify({"status":"ready","model_version":service.version,"snapshot":service.snapshot})
+    @api.get("/stream")
+    def stream():
+        scenario=request.args.get("scenario","steady")
+        if scenario not in {"steady","surge"}:
+            return err("Unknown replay scenario")
+        return jsonify(service.stream(scenario))
     @api.get("/summary")
     def summary():
         return jsonify(service.summary())

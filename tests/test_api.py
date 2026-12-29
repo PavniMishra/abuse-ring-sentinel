@@ -80,3 +80,20 @@ def test_payload_limit_and_headers(client):
     assert client.post("/api/score",json={"account_id":"x"*5000}).status_code==413
     assert client.get("/api/summary").headers["Cache-Control"]=="no-store"
     assert "'self'" in client.get("/").headers["Content-Security-Policy"]
+
+def test_simulated_stream_is_bounded_and_does_not_mutate_snapshot(client):
+    baseline=client.get("/api/summary").json
+    assert client.get("/api/stream?scenario=invalid").status_code==400
+    result=client.get("/api/stream?scenario=surge")
+    assert result.status_code==200
+    r=result.json
+    assert r["synthetic"] and len(r["frames"])==6
+    assert all(f["event_count"]==60 and len(f["events"])<=8 and len(f["changed"])<=8 for f in r["frames"])
+    assert all(v>=0 for f in r["frames"] for v in f["psi"].values())
+    assert client.get("/api/summary").json==baseline
+    assert client.get("/api/stream?scenario=surge").json==r
+def test_calibrated_serving_metrics(client):
+    c=client.get("/api/metrics").json["calibration"]
+    assert c["validation"]["fit_n"]+c["validation"]["selection_n"]==100
+    assert c["selected"]["kind"] in {"sigmoid","identity"}
+    assert c["serving_threshold"]==client.get("/api/summary").json["threshold"]

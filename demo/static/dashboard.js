@@ -13,7 +13,7 @@ function clearError(){$("global-error").hidden=true;}
 function tag(verdict){return node("span",verdict==="review"?"Review":"Below threshold","tag "+verdict);}
 function statusMsg(text,type="ok"){const box=$("record-message");box.textContent=text;box.className=type==="error"?"notice error":"notice";box.hidden=false;}
 function cell(text,cls){return node("td",text,cls);}
-const headings={investigate:["Investigation console","Prioritize account review using observed graph relationships and transaction behavior."],evaluation:["Model evaluation","Compare the four feature variants on the same chronological test snapshot."],audit:["Audit trail","Review previously recorded risk scores and model versions."]};
+const headings={investigate:["Investigation console","Prioritize account review using observed graph relationships and transaction behavior."],evaluation:["Model evaluation","Compare the four feature variants on the same chronological test snapshot."],audit:["Audit trail","Review previously recorded risk scores and model versions."],monitor:["Stream & drift lab","Replay a bounded synthetic transaction stream and inspect changing model scores."]};
 document.querySelectorAll(".nav").forEach(b=>b.addEventListener("click",()=>{
   document.querySelectorAll(".nav").forEach(i=>i.classList.toggle("active",i===b));
   document.querySelectorAll(".view").forEach(v=>v.hidden=v.id!==b.dataset.view);
@@ -27,7 +27,7 @@ async function init(){
     state.report=report;$("ready").textContent="Model ready";$("snapshot").textContent=summary.snapshot;$("version").textContent="Model "+summary.model_version;
     $("count").textContent=num(summary.candidate_count);$("review-count").textContent=num(summary.review_count);
     $("clear-count").textContent=num(summary.clear_count);$("ap").textContent=dec(report.variants.combined.test.average_precision,3);
-    renderEvaluation(report);await loadQueue(true);
+    renderEvaluation(report);renderCalibration(report);await loadQueue(true);
   }catch(e){$("ready").textContent="Unavailable";error("Unable to load the trained snapshot: "+e.message);}
 }
 async function loadQueue(selectFirst=false){
@@ -135,4 +135,20 @@ async function loadAudit(){const body=$("audit-rows");try{const r=await api("/au
  if(!r.items.length){const tr=node("tr"),td=cell("No decisions yet. Record a score from the investigation console.");td.colSpan=6;tr.append(td);body.append(tr);}
  }catch(e){error("Audit history: "+e.message);}}
 $("refresh-audit").onclick=loadAudit;
+let replay=null,replayIndex=-1,replayTimer=null;
+function stopReplay(){if(replayTimer!==null){clearInterval(replayTimer);replayTimer=null}$("stream-play").textContent="Play replay"}
+function showFrame(){if(!replay||replayIndex>=replay.frames.length-1){stopReplay();return}const f=replay.frames[++replayIndex];$("stream-status").textContent="Interval "+f.step+"/"+replay.step_count+" · "+f.timestamp+" · "+(f.alert?"Distribution shift alert":"Within configured drift threshold");
+ const metrics=$("stream-metrics");metrics.replaceChildren();for(const [k,v] of [["New events",num(f.event_count)],["Review count",num(f.review_count)+" (baseline "+num(replay.baseline_review_count)+")"],["Mean score",pct(f.mean_risk)]]){const d=node("div");d.append(node("h3",k),node("strong",v));metrics.append(d)}
+ const drift=$("stream-drift");drift.replaceChildren();for(const [k,v] of Object.entries(f.psi)){const row=node("div",undefined,"bar-row"),track=node("div",undefined,"bar-track"),bar=node("div",undefined,"bar"+(v>=replay.alert_threshold?" combined":""));bar.style.width=Math.min(100,v*100)+"%";track.append(bar);row.append(node("span",k),track,node("strong",dec(v,3)+(v>=replay.alert_threshold?" · alert":"")));drift.append(row)}
+ $("stream-changes").replaceChildren(...f.changed.map(x=>{const tr=node("tr");tr.append(cell(x.account_id),cell(pct(x.previous)),cell(pct(x.current)),cell((x.delta>=0?"+":"")+dec(x.delta*100,1)+" pp"));return tr}));
+ $("stream-events").replaceChildren(...f.events.map(x=>{const tr=node("tr");tr.append(cell(x.event_id),cell(x.account_id),cell(currency(x.amount)));return tr}));
+ if(replayIndex>=replay.frames.length-1){stopReplay();$("stream-step").disabled=true;$("stream-play").disabled=true}
+}
+$("stream-run").addEventListener("click",async()=>{stopReplay();const b=$("stream-run");b.disabled=true;$("stream-step").disabled=true;$("stream-play").disabled=true;$("stream-status").textContent="Recomputing six time-ordered intervals…";try{replay=await api("/stream?scenario="+encodeURIComponent($("stream-scenario").value));replayIndex=-1;$("stream-step").disabled=false;$("stream-play").disabled=false;showFrame()}catch(e){$("stream-status").textContent="Replay unavailable: "+e.message}finally{b.disabled=false}});
+$("stream-step").addEventListener("click",showFrame);
+$("stream-play").addEventListener("click",()=>{if(replayTimer!==null){stopReplay();return}$("stream-play").textContent="Pause replay";replayTimer=setInterval(showFrame,1300)});
+function renderCalibration(r){const c=r.calibration;if(!c)return;$("calibration-info").textContent="Selected "+c.selected.kind+" mapping based on disjoint validation Brier score. Fit: "+c.validation.fit_n+"; selection: "+c.validation.selection_n+" records. Serving threshold "+pct(c.serving_threshold)+".";
+ const rows=$("calibration-rows");for(const k of ["brier","log_loss","ece_10"]){const tr=node("tr");tr.append(cell(k),cell(dec(c.test_raw[k],4)),cell(dec(c.test_serving[k],4)));rows.append(tr)}
+}
+
 init();
