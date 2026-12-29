@@ -49,7 +49,7 @@ def simulate_stream(service,scenario):
         frames.append({"step":step,"timestamp":event_time.isoformat(),"events":incoming[:8],"event_count":n,
             "review_count":int((current.risk_score>=service.threshold).sum()),"mean_risk":float(current.risk_score.mean()),
             "psi":shifts,"alert":any(v>=.25 for v in shifts.values()),
-            "changed":[{"account_id":str(i),"previous":float(previous.loc[i]),"current":float(current.loc[i]),"delta":float(delta.loc[i])} for i in changed]})
+            "changed":[{"account_id":str(i),"previous":float(previous.loc[i]),"current":float(current.loc[i,"risk_score"]),"delta":float(delta.loc[i])} for i in changed]})
         previous=current.risk_score.copy()
     return {"scenario":scenario,"synthetic":True,"model_version":service.version,"reference":"original serving snapshot",
         "alert_threshold":.25,"step_count":len(frames),"baseline_review_count":int((service.scores>=service.threshold).sum()),
