@@ -24,6 +24,7 @@ def main():
     payload=json.dumps(data,allow_nan=False,separators=(",",":")).replace("</","<\\/")
     html=html.replace('<link rel="stylesheet" href="{{ url_for(\'static\', filename=\'dashboard.css\') }}">',"<style>"+css+"</style>")
     html=html.replace('<script src="{{ url_for(\'static\', filename=\'dashboard.js\') }}" defer></script>',"")
+    html=html.replace('href="/" aria-label="Abuse-Ring Sentinel home"', 'href="./" aria-label="Abuse-Ring Sentinel home"')
     html=html.replace("Current synthetic snapshot","Full synthetic snapshot · sample queue")
     html=html.replace("Ranked by model score","45-account demonstration sample (or fewer)")
     html=html.replace("SQLite audit events from explicit score-recording requests","Public demo: explicit review records remain on this browser")
